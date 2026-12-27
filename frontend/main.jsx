@@ -119,13 +119,21 @@ async function applyDecision(Decision){
  notify(failed.length?failed.length+' could not be saved and remain selected. Refresh to check for changes.':Decision+' · '+picked.length+' selected participants')
  setSaving(false)
 }
-let list=rows.filter(p=>(p.name+' '+p.login).toLowerCase().includes(q.toLowerCase())&&Object.entries(filters).every(([k,v])=>!v||String(p[k]??'Unavailable')===v)).sort((a,b)=>sort[0]==='xp'?(a.xp-b.xp)*sort[1]||a.login.localeCompare(b.login):String(a[sort[0]]).localeCompare(String(b[sort[0]]),undefined,{numeric:true})*sort[1])
-let avg=k=>(rows.reduce((s,p)=>s+Number(p[k]||0),0)/(rows.length||1)).toFixed(1)
+let list=rows.filter(p=>(p.name+' '+p.login).toLowerCase().includes(q.toLowerCase())&&Object.entries(filters).every(([k,v])=>!v||(k==='decision'?(p.review.Decision||'Undecided'):String(p[k]??'Unavailable'))===v)).sort((a,b)=>sort[0]==='xp'?(a.xp-b.xp)*sort[1]||a.login.localeCompare(b.login):String(a[sort[0]]).localeCompare(String(b[sort[0]]),undefined,{numeric:true})*sort[1])
+useEffect(()=>{
+ go(prev=>Math.min(prev,Math.max(0,Math.ceil(list.length/25)-1)))
+},[list.length])
+useEffect(()=>{
+ if(!filters.decision)return
+ const visible=new Set(rows.filter(p=>(p.review.Decision||'Undecided')===filters.decision).map(p=>p.login))
+ select(prev=>prev.filter(login=>visible.has(login)))
+},[rows,filters.decision])
+const avg=k=>list.length?(list.reduce((s,p)=>s+Number(p[k]||0),0)/list.length).toFixed(1):"—"
 function exportCSV(){
 let keys=['name','login','level','xp',...cps,'status','decision','selected','interviewPct']
 let csv=[keys,...list.map(p=>keys.map(k=>k==='decision'?p.review.Decision:p[k]))].map(row=>row.map(x=>'"'+String(x??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n')
 let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='piscine-'+number+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-return <><div className="metrics">{Object.entries({'Participants':rows.length,'Decided':rows.filter(p=>p.review.Decision).length,'Avg. level':avg('level'),'Module enrolled':rows.filter(p=>p.selected).length,'Interviewed':rows.some(p=>p.interviewed!=null)?rows.filter(p=>p.interviewed).length:'—','CP averages':cps.map(avg).join(' / ')}).map(([k,v])=><div key={k}>{k}<h2>{v}</h2></div>)}</div>
+return <><div className="metrics">{Object.entries({'Participants':list.length,'Decided':list.filter(p=>p.review.Decision).length,'Avg. level':avg('level'),'Module enrolled':list.filter(p=>p.selected).length,'Interviewed':list.some(p=>p.interviewed!=null)?list.filter(p=>p.interviewed).length:'—','CP averages':cps.map(avg).join(' / ')}).map(([k,v])=><div key={k}>{k}<h2>{v}</h2></div>)}</div>
 <div className="selectionBar" role="status">
 {saving?'Saving decisions…':picked.length?<><strong>{picked.length} selected</strong><button onClick={e=>context(e)}>Set decision ▾</button><button onClick={()=>select([])}>Clear selection</button></>:'⌘ + click on Mac or Shift + click on Windows to select participants. Right-click a selected row to set a decision.'}
 {notice&&<span>{notice}</span>}</div>
@@ -136,7 +144,7 @@ return <><div className="metrics">{Object.entries({'Participants':rows.length,'D
 </div></div>}
 {saving&&<div className="menuCover" style={{cursor:'wait'}}/>}
 <section className="table" inert={saving}><div className="tools"><label><Search/><input placeholder="Name or login" value={q} onChange={e=>{search(e.target.value);go(0)}}/></label>
-{Object.entries({status:'Status',level:'Level',cp1:'CP1',cp2:'CP2',cp3:'CP3',selected:'Module',...(admin?{interviewed:'Interview'}:{})}).map(([k,title])=><select aria-label={title} key={k} onChange={e=>{set({...filters,[k]:e.target.value});go(0)}}><option value="">{title}</option>{[...new Set(rows.map(p=>p[k]??'Unavailable'))].sort((a,b)=>a-b).map(v=><option key={String(v)} value={String(v)}>{title} · {v===true?'Yes':v===false?'No':v}</option>)}</select>)}
+{Object.entries({status:'Status',decision:'Decision',cp1:'CP1',cp2:'CP2',cp3:'CP3',selected:'Module'}).map(([k,title])=><select aria-label={title} key={k} onChange={e=>{set({...filters,[k]:e.target.value});go(0)}}><option value="">{title}</option>{(k==='decision'?[...grades,'Undecided']:[...new Set(rows.map(p=>p[k]??'Unavailable'))].sort((a,b)=>a-b)).map(v=><option key={String(v)} value={String(v)}>{title} · {v===true?'Yes':v===false?'No':v}</option>)}</select>)}
 {admin&&<button onClick={exportCSV}><Download/> CSV</button>}</div>
 <table><thead><tr>{Object.entries({name:'Participant',level:'Level',xp:'XP',cp3:'Checkpoints (CP3)',status:'Suggested',selected:'Module'}).map(([k,t])=><th key={k} onClick={()=>{go(0);order([k,sort[0]===k?-sort[1]:k==='xp'?-1:1])}}>{t} {sort[0]===k?(sort[1]<0?'↓':'↑'):'↕'}</th>)}<th>Decision</th><th/></tr></thead><tbody>
 {list.slice(page*25,page*25+25).map(p=><tr key={p.login} className={picked.includes(p.login)?'picked':''} onContextMenu={e=>context(e,p)} onClickCapture={e=>{
